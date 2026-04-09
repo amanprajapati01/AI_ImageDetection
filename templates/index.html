@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Image Detector</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a24;
+    --border: #2a2a38;
+    --accent: #7c3aed;
+    --accent2: #a855f7;
+    --real: #10b981;
+    --fake: #f43f5e;
+    --uncertain: #f59e0b;
+    --text: #e8e8f0;
+    --muted: #6b6b80;
+    --mono: 'Space Mono', monospace;
+    --sans: 'Syne', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Animated grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.3;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+
+  /* Header */
+  header {
+    text-align: center;
+    margin-bottom: 48px;
+  }
+
+  .badge {
+    display: inline-block;
+    background: rgba(124,58,237,0.15);
+    border: 1px solid rgba(124,58,237,0.4);
+    color: var(--accent2);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    padding: 4px 12px;
+    border-radius: 100px;
+    margin-bottom: 16px;
+    text-transform: uppercase;
+  }
+
+  h1 {
+    font-size: clamp(2rem, 6vw, 3.5rem);
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    background: linear-gradient(135deg, #e8e8f0 0%, #a855f7 50%, #7c3aed 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 12px;
+  }
+
+  .subtitle {
+    color: var(--muted);
+    font-size: 15px;
+    font-family: var(--mono);
+    letter-spacing: 0.03em;
+  }
+
+  /* Upload Zone */
+  /* Disclaimer */
+  .disclaimer {
+    max-width: 620px;
+    margin: 20px auto 0;
+    background: rgba(245,158,11,0.06);
+    border: 1px solid rgba(245,158,11,0.25);
+    border-radius: 12px;
+    padding: 16px 20px;
+    text-align: left;
+  }
+  .disclaimer-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--uncertain);
+    margin-bottom: 12px;
+  }
+  .disclaimer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 500px) { .disclaimer-grid { grid-template-columns: 1fr; } }
+  .disclaimer-col-title {
+    font-size: 11px;
+    font-family: var(--mono);
+    letter-spacing: 0.08em;
+    margin-bottom: 6px;
+  }
+  .disclaimer-col-title.good { color: var(--real); }
+  .disclaimer-col-title.bad  { color: #f43f5e88; }
+  .disclaimer-item {
+    font-size: 12px;
+    font-family: var(--mono);
+    color: var(--muted);
+    padding: 3px 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1.4;
+  }
+  .disclaimer-item::before {
+    content: '';
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .disclaimer-col-title.good ~ .disclaimer-item::before { background: var(--real); }
+  .disclaimer-col-title.bad  ~ .disclaimer-item::before { background: #f43f5e66; }
+
+  .upload-zone {
+    background: var(--surface);
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 24px;
+  }
+
+  .upload-zone::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at 50% 50%, rgba(124,58,237,0.05) 0%, transparent 70%);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: var(--surface2);
+  }
+
+  .upload-zone:hover::before, .upload-zone.drag-over::before {
+    opacity: 1;
+  }
+
+  .upload-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 16px;
+    background: rgba(124,58,237,0.1);
+    border: 1px solid rgba(124,58,237,0.3);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+  }
+
+  .upload-text {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .upload-hint {
+    font-size: 13px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  #fileInput { display: none; }
+
+  /* Preview */
+  .preview-container {
+    display: none;
+    margin-bottom: 24px;
+    position: relative;
+  }
+
+  .preview-container img {
+    width: 100%;
+    max-height: 400px;
+    object-fit: contain;
+    border-radius: 12px;
+    background: var(--surface);
+  }
+
+  .preview-remove {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background: rgba(0,0,0,0.7);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: var(--mono);
+    transition: background 0.2s;
+  }
+
+  .preview-remove:hover { background: rgba(244,63,94,0.3); }
+
+  /* Analyze Button */
+  .btn-analyze {
+    width: 100%;
+    padding: 16px;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%);
+    color: white;
+    border: none;
+    border-radius: 12px;
+    font-family: var(--sans);
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.02em;
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 32px;
+  }
+
+  .btn-analyze:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 32px rgba(124,58,237,0.4);
+  }
+
+  .btn-analyze:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .btn-analyze.loading::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+    animation: shimmer 1.5s infinite;
+  }
+
+  @keyframes shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+
+  /* Results Panel */
+  #results {
+    display: none;
+    animation: fadeUp 0.5s ease;
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Verdict Card */
+  .verdict-card {
+    border-radius: 16px;
+    padding: 32px;
+    margin-bottom: 20px;
+    border: 1px solid;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .verdict-card::before {
+    content: '';
+    position: absolute;
+    top: 0; right: 0;
+    width: 200px; height: 200px;
+    border-radius: 50%;
+    filter: blur(60px);
+    opacity: 0.15;
+  }
+
+  .verdict-card.real {
+    background: rgba(16,185,129,0.08);
+    border-color: rgba(16,185,129,0.3);
+  }
+  .verdict-card.real::before { background: var(--real); }
+
+  .verdict-card.ai-generated {
+    background: rgba(244,63,94,0.08);
+    border-color: rgba(244,63,94,0.3);
+  }
+  .verdict-card.ai-generated::before { background: var(--fake); }
+
+  .verdict-card.uncertain {
+    background: rgba(245,158,11,0.08);
+    border-color: rgba(245,158,11,0.3);
+  }
+  .verdict-card.uncertain::before { background: var(--uncertain); }
+
+  .verdict-label {
+    font-size: 12px;
+    font-family: var(--mono);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    opacity: 0.7;
+  }
+
+  .verdict-title {
+    font-size: clamp(2rem, 5vw, 3rem);
+    font-weight: 800;
+    margin-bottom: 8px;
+    letter-spacing: -0.02em;
+  }
+
+  .verdict-card.real .verdict-title    { color: var(--real); }
+  .verdict-card.ai-generated .verdict-title { color: var(--fake); }
+  .verdict-card.uncertain .verdict-title { color: var(--uncertain); }
+
+  .verdict-explanation {
+    color: var(--muted);
+    font-size: 14px;
+    font-family: var(--mono);
+    line-height: 1.6;
+  }
+
+  /* Confidence Bar */
+  .confidence-section {
+    margin-top: 24px;
+  }
+
+  .confidence-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    font-family: var(--mono);
+    margin-bottom: 8px;
+    color: var(--muted);
+  }
+
+  .confidence-value {
+    font-size: 24px;
+    font-weight: 700;
+    font-family: var(--mono);
+  }
+
+  .verdict-card.real .confidence-value    { color: var(--real); }
+  .verdict-card.ai-generated .confidence-value { color: var(--fake); }
+  .verdict-card.uncertain .confidence-value { color: var(--uncertain); }
+
+  .confidence-bar {
+    height: 6px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 100px;
+    overflow: hidden;
+  }
+
+  .confidence-fill {
+    height: 100%;
+    border-radius: 100px;
+    transition: width 1s cubic-bezier(0.4, 0, 0.2, 1);
+    width: 0%;
+  }
+
+  .verdict-card.real .confidence-fill    { background: var(--real); }
+  .verdict-card.ai-generated .confidence-fill { background: var(--fake); }
+  .verdict-card.uncertain .confidence-fill { background: var(--uncertain); }
+
+  /* Grid layout for details */
+  .details-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  @media (max-width: 600px) { .details-grid { grid-template-columns: 1fr; } }
+
+  .detail-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+
+  .detail-card-title {
+    font-size: 11px;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  /* Model votes */
+  .model-vote {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    font-family: var(--mono);
+  }
+
+  .model-vote:last-child { border-bottom: none; }
+
+  .vote-name { color: var(--muted); }
+
+  .vote-bar-wrap {
+    flex: 1;
+    margin: 0 12px;
+    height: 4px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 100px;
+    overflow: hidden;
+  }
+
+  .vote-bar-fill {
+    height: 100%;
+    border-radius: 100px;
+    background: var(--accent2);
+    transition: width 0.8s ease;
+    width: 0%;
+  }
+
+  .vote-pct { min-width: 42px; text-align: right; }
+
+  /* Flags / Indicators */
+  .flags-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .flag-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    font-family: var(--mono);
+    line-height: 1.5;
+  }
+
+  .flag-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--fake);
+    margin-top: 6px;
+    flex-shrink: 0;
+  }
+
+  .no-flags {
+    font-size: 13px;
+    font-family: var(--mono);
+    color: var(--real);
+  }
+
+  /* Forensic Details Table */
+  .forensic-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+
+  .forensic-title {
+    font-size: 11px;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 16px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .forensic-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    font-size: 13px;
+    font-family: var(--mono);
+  }
+
+  .forensic-row:last-child { border-bottom: none; }
+
+  .forensic-name { color: var(--text); }
+  .forensic-interpretation { color: var(--muted); font-size: 11px; grid-column: 1 / -1; margin-top: -6px; padding-bottom: 4px; }
+  .forensic-value { color: var(--accent2); }
+  .forensic-flag {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 100px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+  .forensic-flag.triggered {
+    background: rgba(244,63,94,0.15);
+    color: var(--fake);
+    border: 1px solid rgba(244,63,94,0.3);
+  }
+  .forensic-flag.ok {
+    background: rgba(16,185,129,0.10);
+    color: var(--real);
+    border: 1px solid rgba(16,185,129,0.25);
+  }
+
+  /* Image info */
+  .img-stats {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .img-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .img-stat-label {
+    font-size: 10px;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+  }
+
+  .img-stat-value {
+    font-size: 15px;
+    font-weight: 600;
+    font-family: var(--mono);
+  }
+
+  /* Error */
+  .error-box {
+    background: rgba(244,63,94,0.1);
+    border: 1px solid rgba(244,63,94,0.3);
+    border-radius: 12px;
+    padding: 16px 20px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--fake);
+    display: none;
+    margin-bottom: 16px;
+  }
+
+  /* Loading overlay */
+  .loading-overlay {
+    display: none;
+    text-align: center;
+    padding: 40px;
+  }
+
+  .spinner {
+    width: 40px;
+    height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto 16px;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .loading-text {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  /* Stats footer */
+  .stats-row {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+
+  .stats-item span { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <header>
+    <div class="badge">Fake/ai Image analysis · v2.0</div>
+    <h1>AI Image<br>Detector</h1>
+    <p class="subtitle">90-feature forensic analysis · ensemble ML · rule-based engine</p>
+
+    <div class="disclaimer">
+      <div class="disclaimer-header">⚠ Model Confidence Guide</div>
+      <div class="disclaimer-grid">
+        <div>
+          <div class="disclaimer-col-title good">✓ High Confidence</div>
+          <div class="disclaimer-item">CIFAKE / Stable Diffusion images</div>
+          <div class="disclaimer-item">Small images (32px – 512px)</div>
+          <div class="disclaimer-item">Real photos from Google Images</div>
+          <div class="disclaimer-item">DALL-E 2 generated images</div>
+          <div class="disclaimer-item">Simple objects & animals</div>
+        </div>
+        <div>
+          <div class="disclaimer-col-title bad">✗ Limited Accuracy</div>
+          <div class="disclaimer-item">Camera photos (&gt;2MP)</div>
+          <div class="disclaimer-item">DALL-E 3 / MidJourney v6</div>
+          <div class="disclaimer-item">Screenshots &amp; edited images</div>
+          <div class="disclaimer-item">High-res photography</div>
+          <div class="disclaimer-item">Heavily compressed files</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Upload -->
+  <div class="upload-zone" id="uploadZone">
+    <div class="upload-icon">🔬</div>
+    <div class="upload-text">Drop image here or click to upload</div>
+    <div class="upload-hint">JPG · PNG · WEBP · BMP — max 16MB</div>
+    <input type="file" id="fileInput" accept="image/*">
+  </div>
+
+  <!-- Preview -->
+  <div class="preview-container" id="previewContainer">
+    <img id="previewImg" src="" alt="Preview">
+    <button class="preview-remove" id="removeBtn">✕ Remove</button>
+  </div>
+
+  <!-- Error -->
+  <div class="error-box" id="errorBox"></div>
+
+  <!-- Analyze Button -->
+  <button class="btn-analyze" id="analyzeBtn" disabled>
+    Analyze Image
+  </button>
+
+  <!-- Loading -->
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <div class="loading-text">Extracting 90 forensic features…</div>
+  </div>
+
+  <!-- Results -->
+  <div id="results">
+
+    <!-- Verdict -->
+    <div class="verdict-card" id="verdictCard">
+      <div class="verdict-label">Detection Result</div>
+      <div class="verdict-title" id="verdictTitle">—</div>
+      <div class="verdict-explanation" id="verdictExplanation"></div>
+      <div class="confidence-section">
+        <div class="confidence-label">
+          <span>Confidence</span>
+          <span class="confidence-value" id="confidenceVal">—</span>
+        </div>
+        <div class="confidence-bar">
+          <div class="confidence-fill" id="confidenceFill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats bar -->
+    <div class="stats-row" id="statsRow"></div>
+
+    <!-- Details Grid -->
+    <div class="details-grid">
+
+      <!-- Model votes -->
+      <div class="detail-card">
+        <div class="detail-card-title">Model Votes (AI probability)</div>
+        <div id="modelVotes"></div>
+      </div>
+
+      <!-- Flags -->
+      <div class="detail-card">
+        <div class="detail-card-title">Forensic Flags</div>
+        <div class="flags-list" id="flagsList"></div>
+      </div>
+
+    </div>
+
+    <!-- Forensic Details -->
+    <div class="forensic-section">
+      <div class="forensic-title">
+        <span>Forensic Analysis — Rule Checks</span>
+        <span id="rulesTriggered"></span>
+      </div>
+      <div id="forensicRows"></div>
+    </div>
+
+    <!-- Image Info -->
+    <div class="detail-card" style="margin-bottom:20px;">
+      <div class="detail-card-title">Image Properties</div>
+      <div class="img-stats" id="imgStats"></div>
+    </div>
+
+  </div><!-- /results -->
+
+</div><!-- /container -->
+
+<script>
+const uploadZone   = document.getElementById('uploadZone');
+const fileInput    = document.getElementById('fileInput');
+const previewCont  = document.getElementById('previewContainer');
+const previewImg   = document.getElementById('previewImg');
+const removeBtn    = document.getElementById('removeBtn');
+const analyzeBtn   = document.getElementById('analyzeBtn');
+const results      = document.getElementById('results');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const errorBox     = document.getElementById('errorBox');
+
+let selectedFile = null;
+
+// Upload zone events
+uploadZone.addEventListener('click', () => fileInput.click());
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) loadPreview(file);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files[0]) loadPreview(fileInput.files[0]);
+});
+removeBtn.addEventListener('click', resetUpload);
+
+function loadPreview(file) {
+  selectedFile = file;
+  const url = URL.createObjectURL(file);
+  previewImg.src = url;
+  previewCont.style.display = 'block';
+  uploadZone.style.display = 'none';
+  analyzeBtn.disabled = false;
+  results.style.display = 'none';
+  errorBox.style.display = 'none';
+}
+
+function resetUpload() {
+  selectedFile = null;
+  previewCont.style.display = 'none';
+  uploadZone.style.display = 'block';
+  analyzeBtn.disabled = true;
+  results.style.display = 'none';
+  fileInput.value = '';
+}
+
+// Analyze
+analyzeBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+
+  analyzeBtn.disabled = true;
+  analyzeBtn.classList.add('loading');
+  analyzeBtn.textContent = 'Analyzing…';
+  loadingOverlay.style.display = 'block';
+  results.style.display = 'none';
+  errorBox.style.display = 'none';
+
+  const formData = new FormData();
+  formData.append('image', selectedFile);
+
+  try {
+    const res = await fetch('/analyze', { method: 'POST', body: formData });
+    const data = await res.json();
+
+    loadingOverlay.style.display = 'none';
+
+    if (!res.ok || data.error) {
+      showError(data.error || 'Analysis failed');
+      return;
+    }
+
+    renderResults(data);
+
+  } catch (err) {
+    loadingOverlay.style.display = 'none';
+    showError('Network error: ' + err.message);
+  } finally {
+    analyzeBtn.disabled = false;
+    analyzeBtn.classList.remove('loading');
+    analyzeBtn.textContent = 'Analyze Image';
+  }
+});
+
+function showError(msg) {
+  errorBox.textContent = '⚠ ' + msg;
+  errorBox.style.display = 'block';
+}
+
+function renderResults(data) {
+  results.style.display = 'block';
+
+  // Verdict card
+  const card = document.getElementById('verdictCard');
+  const label = data.label;
+  const cls = label === 'Real' ? 'real' : label === 'AI Generated' ? 'ai-generated' : 'uncertain';
+  card.className = 'verdict-card ' + cls;
+  document.getElementById('verdictTitle').textContent = label;
+  document.getElementById('verdictExplanation').textContent = data.explanation;
+  document.getElementById('confidenceVal').textContent = data.confidence + '%';
+
+  setTimeout(() => {
+    document.getElementById('confidenceFill').style.width = data.confidence + '%';
+  }, 100);
+
+  // Stats row
+  document.getElementById('statsRow').innerHTML = `
+    <span>Features Analyzed: <span>${data.analysis_summary.total_features_analyzed}</span></span>
+    <span>Rules Checked: <span>${data.analysis_summary.rules_checked}</span></span>
+    <span>Rules Triggered: <span>${data.analysis_summary.rules_triggered}</span></span>
+    <span>ML Probability: <span>${data.ml_probability}%</span></span>
+    <span>Rule Score: <span>${data.rule_score}/20</span></span>
+  `;
+
+  // Model votes
+  const mv = document.getElementById('modelVotes');
+  mv.innerHTML = '';
+  for (const [name, pct] of Object.entries(data.model_probabilities)) {
+    mv.innerHTML += `
+      <div class="model-vote">
+        <span class="vote-name">${name}</span>
+        <div class="vote-bar-wrap">
+          <div class="vote-bar-fill" data-pct="${pct}"></div>
+        </div>
+        <span class="vote-pct">${pct}%</span>
+      </div>`;
+  }
+  setTimeout(() => {
+    document.querySelectorAll('.vote-bar-fill').forEach(el => {
+      el.style.width = el.dataset.pct + '%';
+    });
+  }, 200);
+
+  // Flags
+  const fl = document.getElementById('flagsList');
+  fl.innerHTML = '';
+  if (data.flags.length === 0) {
+    fl.innerHTML = '<div class="no-flags">✓ No forensic flags triggered</div>';
+  } else {
+    data.flags.forEach(flag => {
+      fl.innerHTML += `<div class="flag-item"><div class="flag-dot"></div><span>${flag}</span></div>`;
+    });
+  }
+
+  // Forensic rows
+  document.getElementById('rulesTriggered').textContent =
+    `${data.analysis_summary.rules_triggered} / ${data.analysis_summary.rules_checked} triggered`;
+
+  const fr = document.getElementById('forensicRows');
+  fr.innerHTML = '';
+  for (const [key, detail] of Object.entries(data.rule_details)) {
+    const triggered = detail.flag;
+    fr.innerHTML += `
+      <div class="forensic-row">
+        <span class="forensic-name">${detail.label}</span>
+        <span class="forensic-value">${detail.value}</span>
+        <span class="forensic-flag ${triggered ? 'triggered' : 'ok'}">${triggered ? 'FLAGGED' : 'OK'}</span>
+        <span class="forensic-interpretation">${detail.interpretation}</span>
+      </div>`;
+  }
+
+  // Image info
+  const info = data.image_info;
+  document.getElementById('imgStats').innerHTML = `
+    <div class="img-stat">
+      <span class="img-stat-label">Dimensions</span>
+      <span class="img-stat-value">${info.width} × ${info.height}</span>
+    </div>
+    <div class="img-stat">
+      <span class="img-stat-label">Megapixels</span>
+      <span class="img-stat-value">${info.megapixels} MP</span>
+    </div>
+    <div class="img-stat">
+      <span class="img-stat-label">Aspect Ratio</span>
+      <span class="img-stat-value">${info.aspect_ratio}</span>
+    </div>
+  `;
+
+  results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+</script>
+</body>
+</html>
